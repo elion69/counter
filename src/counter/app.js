@@ -429,7 +429,7 @@ export function mountCounter(root) {
         </div>
         <div class="ct-grid2">
           <label>Unit<select name="unit">${['reps', 'rounds', 'breaths', 'holds', 'hangs', 'minutes', 'mantras'].map((u) => opt(u, c.unit, u)).join('')}</select></label>
-          <label>Calendar group<select name="group">${['Breath', 'Strength', 'Mantra', 'Other'].map((g) => opt(g, c.group, g)).join('')}</select></label>
+          <label>Calendar group<select name="group">${['Breath', 'Strength', 'Cardio', 'Mantra', 'Other'].map((g) => opt(g, c.group, g)).join('')}</select></label>
         </div>
         <div class="ct-grid2">
           <label>Reset to<input name="resetTo" type="number" inputmode="numeric" value="${c.resetTo}"></label>

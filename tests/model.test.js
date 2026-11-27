@@ -10,17 +10,18 @@ const at = (iso) => Date.parse(iso);
 const o = (iso, extra = {}) => ({ now: at(iso), tz: TZ, ...extra });
 const DAY = '2026-11-27';
 
-test('starts with Lorn\'s 16 counters in order, his six switches as today', () => {
+test('starts with Lorn\'s 16 counters in order plus run and sprints, his six switches as today', () => {
   const s = defaultState();
-  assert.equal(s.counters.length, 16);
+  assert.equal(s.counters.length, 18);
   assert.equal(s.counters[0].label, 'DP Breathe');
   assert.equal(s.counters[15].label, 'jump squat');
+  assert.deepEqual([s.counters[16].label, s.counters[16].unit, s.counters[17].label], ['run', 'minutes', 'sprints']);
   assert.deepEqual(
     [s.settings.click, s.settings.vibrate, s.settings.speak, s.settings.speakName, s.settings.awake, s.settings.volumeKeys],
     [false, true, false, false, false, false],
   );
-  assert.equal(normalize(JSON.parse(JSON.stringify(s))).counters.length, 16);
-  assert.equal(normalize({ junk: 1 }).counters.length, 16);
+  assert.equal(normalize(JSON.parse(JSON.stringify(s))).counters.length, 18);
+  assert.equal(normalize({ junk: 1 }).counters.length, 18);
 });
 
 test('tap, +5 / +10, minus stops at zero', () => {

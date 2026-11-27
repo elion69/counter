@@ -14,7 +14,8 @@ export const MET_GREEN = '#2E7D32';
 export const UNDO_WINDOW_MS = 10 * 60000;
 const RECENT_KEEP_MS = 15 * 60000;
 
-// Lorn's 16 counters, in his order (from the screens; matches the ledger's Config tab).
+// Lorn's 16 counters, in his order (from the screens; matches the ledger's Config tab), plus run and sprints (11-27-26).
+// MT pushup = Mike Tyson push-up.
 const START = [
   ['dp-breathe', 'DP Breathe', 'orange', 'Breath', 'breaths', true],
   ['wh-rounds', 'WH ROUNDS', 'blue', 'Breath', 'rounds', false],
@@ -32,6 +33,8 @@ const START = [
   ['wall-sit-1m', 'WALL SIT 1m', 'blue', 'Strength', 'minutes', false],
   ['squat', 'squat', 'dark gray', 'Strength', 'reps', true],
   ['jump-squat', 'jump squat', 'red', 'Strength', 'reps', true],
+  ['run', 'run', 'teal', 'Cardio', 'minutes', true],      // runtime: one tap = one minute
+  ['sprints', 'sprints', 'purple', 'Cardio', 'reps', false],
 ];
 
 export function makeCounter(fields = {}) {
