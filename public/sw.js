@@ -1,6 +1,6 @@
 // Offline cache for Counter. Lives at /counter/ so it never controls the Interval Timer, and vice versa.
 // The event database (IndexedDB) is separate from this cache and is never touched by updates.
-const CACHE = 'counter-v4';
+const CACHE = 'counter-v5';
 const scope = new URL('./', self.location).href;
 const SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './icons/icon-192.png', './icons/icon-512.png'].map((p) => new URL(p, scope).href);
 

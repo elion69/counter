@@ -108,6 +108,7 @@ export function mountCounter(root) {
       <header class="ct-top">
         <h1>Active counters</h1>
         <div class="ct-actions">
+          <button class="ct-icon" data-act="reset-all" aria-label="Reset all counters">${I.reset}</button>
           <button class="ct-icon" data-act="history" aria-label="History">${I.history}</button>
           <button class="ct-icon" data-act="settings" aria-label="Settings">${I.gear}</button>
           <button class="ct-icon" data-act="menu" aria-label="More">${I.more}</button>
@@ -212,6 +213,7 @@ export function mountCounter(root) {
     if (!acceptTap(lastTap.get(k), now)) return;
     lastTap.set(k, now);
     persistOnce();
+    resetBatch = null;
     const r = tap(state, id, delta, { source, now });
     if (!r) { fb.refuse(); toast('Already at 0'); return; }
     record(r.event);
@@ -228,7 +230,22 @@ export function mountCounter(root) {
     undoTimer = setTimeout(() => { undoBar.hidden = true; }, 5000);
   }
 
+  let resetBatch = null; // { at, ids } — Undo right after "Reset all" puts every counter back at once
+
   function doUndo() {
+    if (resetBatch && Date.now() - resetBatch.at < 10 * 60000) {
+      const batch = resetBatch;
+      resetBatch = null;
+      let n = 0;
+      for (const target of state.recent.filter((e) => batch.ids.includes(e.id))) {
+        const v = voidEvent(state, target, { now: Date.now() });
+        if (v) { record(v.event); n += 1; }
+      }
+      showUndo(`Restored ${n} counters`);
+      renderList();
+      if (focusId) renderFocus();
+      return;
+    }
     const r = undo(state, { now: Date.now() });
     if (!r) { undoBar.hidden = true; toast('Nothing to undo from the last 10 minutes'); return; }
     record(r.event);
@@ -726,6 +743,29 @@ export function mountCounter(root) {
         const r = await outbox.flush({ force: true });
         toast(r.error ? `Not sent yet: ${r.error}` : r.sent ? `Sent ${r.sent}` : 'Everything is synced');
         renderStatus();
+        break;
+      }
+      case 'reset-all': {
+        const day = today(state);
+        const n = state.counters.filter((c) => !c.archived && valueOf(state, c, day) !== c.resetTo).length;
+        if (!n) { toast('Everything is already at its reset value'); break; }
+        openSheet(`
+          <h2>Reset all counters?</h2>
+          <p class="ct-note">${n} counter${n === 1 ? '' : 's'} go back to their reset value (usually 0). Every tap stays in History, and one Undo puts them all back.</p>
+          <div class="ct-row2"><button class="ct-btn" data-act="close">Cancel</button><button class="ct-btn ct-primary" data-act="do-reset-all">Reset all</button></div>`);
+        break;
+      }
+      case 'do-reset-all': {
+        const day = today(state);
+        const ids = [];
+        for (const c of state.counters) {
+          if (c.archived || valueOf(state, c, day) === c.resetTo) continue;
+          const r = reset(state, c.id, { now: Date.now() });
+          if (r) { record(r.event); ids.push(r.event.id); }
+        }
+        resetBatch = { at: Date.now(), ids };
+        closeSheet(); renderList();
+        showUndo(`Reset ${ids.length} counters`);
         break;
       }
       case 'do-reset': {
