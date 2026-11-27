@@ -240,3 +240,12 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 
 .ct-advbtn { border: 0; background: transparent; color: var(--fg); font-size: 18px; font-weight: 700; letter-spacing: .02em; min-height: 56px; }
 .ct-adv { display: flex; flex-direction: column; gap: 12px; }
+
+/* number rows with big − / + circles (matches the metronome's Custom row) */
+.ct-stepper { display: grid; grid-template-columns: minmax(0, 1fr) 64px 92px 64px; align-items: center; gap: 10px; min-height: 76px; }
+.ct-stepper-label { color: var(--fg); font-size: 18px; font-weight: 500; display: flex; flex-direction: column; gap: 2px; }
+.ct-stepper-label small { color: var(--muted); font-size: 13px; font-weight: 400; }
+.ct-stepbtn { width: 64px; height: 64px; border-radius: 50%; border: 0; background: var(--card); color: var(--fg); display: grid; place-items: center; padding: 0; touch-action: manipulation; }
+.ct-stepbtn svg { width: 34px; height: 34px; }
+.ct-stepbtn:active { background: var(--line); }
+.ct-form .ct-stepper input { height: 56px; border: 0; border-bottom: 2px solid var(--line); border-radius: 0; background: transparent; text-align: center; font-size: 30px; font-weight: 500; padding: 0; }

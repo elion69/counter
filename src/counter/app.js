@@ -410,6 +410,42 @@ export function mountCounter(root) {
     </div>`;
   const opt = (v, cur, text) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(text)}</option>`;
 
+  /** A number with big − and + circles (hold to keep going), like the metronome's Custom row. */
+  const stepper = (name, label, value, min = 0, hint = '') => `
+    <div class="ct-stepper" data-min="${min}">
+      <span class="ct-stepper-label">${label}${hint ? `<small>${hint}</small>` : ''}</span>
+      <button type="button" class="ct-stepbtn" data-nudge="-1" aria-label="${label} minus">${I.minus}</button>
+      <input name="${name}" type="number" inputmode="numeric" value="${value}" aria-label="${label}">
+      <button type="button" class="ct-stepbtn" data-nudge="1" aria-label="${label} plus">${I.plus}</button>
+    </div>`;
+
+  function nudge(btn) {
+    const row = btn.closest('.ct-stepper');
+    const input = row.querySelector('input');
+    const min = Number(row.dataset.min);
+    const next = Math.max(min, (Number(input.value) || 0) + Number(btn.dataset.nudge));
+    input.value = String(next);
+    try { navigator.vibrate && state.settings.vibrate && navigator.vibrate(8); } catch (e) { /* ignore */ }
+  }
+  // Tap = one step; hold = keeps going, faster after a moment.
+  let holdTimer = null;
+  let holdFired = false;
+  sheet.addEventListener('pointerdown', (ev) => {
+    const btn = ev.target.closest('[data-nudge]');
+    if (!btn) return;
+    holdFired = false;
+    let delay = 380;
+    const tick = () => { holdFired = true; nudge(btn); delay = Math.max(50, delay * 0.8); holdTimer = setTimeout(tick, delay); };
+    holdTimer = setTimeout(tick, 450);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => sheet.addEventListener(t, () => clearTimeout(holdTimer)));
+  sheet.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-nudge]');
+    if (!btn) return;
+    if (holdFired) { holdFired = false; return; }
+    nudge(btn);
+  });
+
   function openEdit(id) {
     const isNew = !id;
     const c = isNew ? makeCounter({ label: '', every: state.settings.defaultEvery }) : counterById(state, id);
@@ -421,17 +457,13 @@ export function mountCounter(root) {
         <div class="ct-field"><span>Color</span><div class="ct-swatches">
           ${Object.keys(COLORS).map((k) => `<label class="ct-swatch" style="--sw:${COLORS[k]}"><input type="radio" name="color" value="${esc(k)}"${k === c.color ? ' checked' : ''}><i aria-label="${esc(k)}"></i></label>`).join('')}
         </div></div>
-        <label>Daily minimum<input name="min" type="number" inputmode="numeric" min="0" placeholder="none" value="${c.min || ''}"></label>
+        ${stepper('min', 'Daily minimum', c.min || 0, 0, '0 = none')}
         <button type="button" class="ct-advbtn" data-act="toggle-adv">SHOW ADVANCED SETTINGS</button>
         <div class="ct-adv" hidden>
-        <div class="ct-grid2">
-          <label>Value<input name="setTo" type="number" inputmode="numeric" value="${isNew ? 0 : valueOf(state, c, day)}"></label>
-          <label>Reset value<input name="resetTo" type="number" inputmode="numeric" value="${c.resetTo}"></label>
-        </div>
-        <div class="ct-grid2">
-          <label>Increase by<input name="step" type="number" inputmode="numeric" min="1" value="${c.step}"></label>
-          <label>Decrease by<input name="stepDown" type="number" inputmode="numeric" min="1" value="${c.stepDown}"></label>
-        </div>
+        ${stepper('setTo', 'Value', isNew ? 0 : valueOf(state, c, day), c.allowNegative ? -99999 : 0)}
+        ${stepper('resetTo', 'Reset value', c.resetTo, -99999)}
+        ${stepper('step', 'Increase by', c.step, 1)}
+        ${stepper('stepDown', 'Decrease by', c.stepDown, 1)}
         <label>Minimum applies<select name="minDays">${opt('all', c.minDays, 'Every day')}${opt('weekdays', c.minDays, 'Weekdays')}${opt('weekends', c.minDays, 'Weekends')}</select></label>
         <div class="ct-grid2">
           <label>Buzz every<select name="every">${[0, 5, 10, 25, 108].map((n) => opt(n, c.every, n ? String(n) : 'Off')).join('')}</select></label>
