@@ -226,7 +226,8 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   height: 50px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); color: var(--fg); font-size: 17px; padding: 0 12px;
 }
 .ct-code { width: 100%; height: auto; padding: 12px; font-size: 14px; resize: vertical; }
-.ct-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ct-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.ct-form input, .ct-form select { width: 100%; min-width: 0; box-sizing: border-box; }
 .ct-field > span { display: block; font-size: 13px; color: var(--muted); font-weight: 500; margin-bottom: 6px; }
 .ct-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .ct-swatch input { position: absolute; opacity: 0; pointer-events: none; }
@@ -236,3 +237,6 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--chip); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .ct-sheet, .ct-backdrop, .ct-switch i, .ct-toast, .ct-pill, .ct-big { transition: none; } }
+
+.ct-advbtn { border: 0; background: transparent; color: var(--fg); font-size: 18px; font-weight: 700; letter-spacing: .02em; min-height: 56px; }
+.ct-adv { display: flex; flex-direction: column; gap: 12px; }

@@ -42,7 +42,8 @@ export function makeCounter(fields = {}) {
     id: fields.id || slug(fields.label || 'counter'),
     label: fields.label || 'Counter',
     color: fields.color || 'dark gray',
-    step: Number(fields.step) || 1,
+    step: Number(fields.step) || 1,           // increase by
+    stepDown: Number(fields.stepDown) || Number(fields.step) || 1, // decrease by
     min: Number(fields.min) || 0,
     minDays: fields.minDays || 'all', // all | weekdays | weekends
     quick: !!fields.quick,

@@ -155,7 +155,7 @@ export function mountCounter(root) {
     const minText = p.min ? `<span class="ct-min"> / ${p.min}${p.met ? ` ${I.check}` : ''}</span>` : '';
     return `
       <div class="ct-pill${met ? ' is-met' : ''}${own.toUpperCase() === MET_GREEN && met ? ' is-met-green' : ''}" data-id="${esc(c.id)}" style="--pill:${bg}">
-        <button class="ct-circle" data-act="minus" aria-label="Minus one ${esc(c.label)}">${I.minus}</button>
+        <button class="ct-circle" data-act="minus" aria-label="Minus ${c.stepDown} ${esc(c.label)}">${I.minus}</button>
         <button class="ct-mid" data-act="open" aria-label="Open ${esc(c.label)}">
           <span class="ct-label">${esc(c.label)}</span>
           <span class="ct-count"><b>${value}</b>${minText}</span>
@@ -264,7 +264,7 @@ export function mountCounter(root) {
     if (!c) return;
     const act = btn.dataset.act;
     if (act === 'plus') count(c.id, c.step, 'tap', 'p');
-    else if (act === 'minus') count(c.id, -c.step, 'minus', 'm');
+    else if (act === 'minus') count(c.id, -c.stepDown, 'minus', 'm');
     else if (act === 'q5') count(c.id, 5, 'quick', 'q5');
     else if (act === 'q10') count(c.id, 10, 'quick', 'q10');
     else if (act === 'qtype') openAmount(c.id);
@@ -362,7 +362,7 @@ export function mountCounter(root) {
     else if (act === 'fq5') { if (!tapsLocked) count(c.id, 5, 'quick', 'q5'); }
     else if (act === 'fq10') { if (!tapsLocked) count(c.id, 10, 'quick', 'q10'); }
     else if (act === 'ftype') openAmount(c.id);
-    else if (act === 'fminus') count(c.id, -c.step, 'minus', 'm');
+    else if (act === 'fminus') count(c.id, -c.stepDown, 'minus', 'm');
     else if (act === 'freset') confirmReset(c.id);
     else if (act === 'fmenu') fm.hidden = !fm.hidden;
     else if (act === 'fedit') openEdit(c.id);
@@ -382,7 +382,7 @@ export function mountCounter(root) {
   document.addEventListener('keydown', (ev) => {
     if (!focusId || !state.settings.volumeKeys || tapsLocked) return;
     if (ev.key === 'AudioVolumeUp') { ev.preventDefault(); const c = counterById(state, focusId); count(c.id, c.step, 'volume', 'p'); }
-    if (ev.key === 'AudioVolumeDown') { ev.preventDefault(); const c = counterById(state, focusId); count(c.id, -c.step, 'volume', 'm'); }
+    if (ev.key === 'AudioVolumeDown') { ev.preventDefault(); const c = counterById(state, focusId); count(c.id, -c.stepDown, 'volume', 'm'); }
   });
 
   // ---------- sheets ----------
@@ -421,28 +421,32 @@ export function mountCounter(root) {
         <div class="ct-field"><span>Color</span><div class="ct-swatches">
           ${Object.keys(COLORS).map((k) => `<label class="ct-swatch" style="--sw:${COLORS[k]}"><input type="radio" name="color" value="${esc(k)}"${k === c.color ? ' checked' : ''}><i aria-label="${esc(k)}"></i></label>`).join('')}
         </div></div>
+        <label>Daily minimum<input name="min" type="number" inputmode="numeric" min="0" placeholder="none" value="${c.min || ''}"></label>
+        <button type="button" class="ct-advbtn" data-act="toggle-adv">SHOW ADVANCED SETTINGS</button>
+        <div class="ct-adv" hidden>
         <div class="ct-grid2">
-          <label>Step<input name="step" type="number" inputmode="numeric" min="1" value="${c.step}"></label>
-          <label>Daily minimum<input name="min" type="number" inputmode="numeric" min="0" placeholder="none" value="${c.min || ''}"></label>
+          <label>Value<input name="setTo" type="number" inputmode="numeric" value="${isNew ? 0 : valueOf(state, c, day)}"></label>
+          <label>Reset value<input name="resetTo" type="number" inputmode="numeric" value="${c.resetTo}"></label>
+        </div>
+        <div class="ct-grid2">
+          <label>Increase by<input name="step" type="number" inputmode="numeric" min="1" value="${c.step}"></label>
+          <label>Decrease by<input name="stepDown" type="number" inputmode="numeric" min="1" value="${c.stepDown}"></label>
         </div>
         <label>Minimum applies<select name="minDays">${opt('all', c.minDays, 'Every day')}${opt('weekdays', c.minDays, 'Weekdays')}${opt('weekends', c.minDays, 'Weekends')}</select></label>
         <div class="ct-grid2">
           <label>Buzz every<select name="every">${[0, 5, 10, 25, 108].map((n) => opt(n, c.every, n ? String(n) : 'Off')).join('')}</select></label>
-          <label>Counts toward<select name="kind">${opt('daily', c.kind, 'Today (resets at midnight)')}${opt('running', c.kind, 'Running (reset by hand)')}</select></label>
+          <label>Counts toward<select name="kind">${opt('daily', c.kind, 'Today (midnight reset)')}${opt('running', c.kind, 'Running (hand reset)')}</select></label>
         </div>
         <div class="ct-grid2">
-          <label>Unit<select name="unit">${['reps', 'rounds', 'breaths', 'holds', 'hangs', 'minutes', 'mantras'].map((u) => opt(u, c.unit, u)).join('')}</select></label>
+          <label>Unit<select name="unit">${['reps', 'rounds', 'breaths', 'holds', 'hangs', 'minutes', 'seconds', 'mantras'].map((u) => opt(u, c.unit, u)).join('')}</select></label>
           <label>Calendar group<select name="group">${['Breath', 'Strength', 'Cardio', 'Mantra', 'Other'].map((g) => opt(g, c.group, g)).join('')}</select></label>
-        </div>
-        <div class="ct-grid2">
-          <label>Reset to<input name="resetTo" type="number" inputmode="numeric" value="${c.resetTo}"></label>
-          <label>${isNew ? 'Start at' : 'Set count now'}<input name="setTo" type="number" inputmode="numeric" placeholder="${isNew ? '0' : valueOf(state, c, day)}"></label>
         </div>
         <div class="ct-switch-row"><span><b>+5 and +10 buttons</b></span><button type="button" class="ct-switch" role="switch" data-field="quick" aria-checked="${c.quick}"><i></i></button></div>
         <div class="ct-switch-row"><span><b>Show on calendar</b><small>When calendar logging is turned on in the ledger</small></span><button type="button" class="ct-switch" role="switch" data-field="calendar" aria-checked="${c.calendar}"><i></i></button></div>
         <div class="ct-switch-row"><span><b>Allow below zero</b></span><button type="button" class="ct-switch" role="switch" data-field="allowNegative" aria-checked="${c.allowNegative}"><i></i></button></div>
         ${isNew ? '' : `<div class="ct-row2"><button type="button" class="ct-btn" data-act="move-up">Move up</button><button type="button" class="ct-btn" data-act="move-down">Move down</button></div>
         <div class="ct-row2"><button type="button" class="ct-btn" data-act="add-past">Add to a past day</button><button type="button" class="ct-btn ct-danger" data-act="archive">Archive</button></div>`}
+        </div>
         <div class="ct-row2"><button type="button" class="ct-btn" data-act="close">Cancel</button><button type="submit" class="ct-btn ct-primary">Save</button></div>
       </form>`);
   }
@@ -455,7 +459,7 @@ export function mountCounter(root) {
     const flags = {};
     form.querySelectorAll('[data-field]').forEach((b) => { flags[b.dataset.field] = b.getAttribute('aria-checked') === 'true'; });
     const fields = {
-      label, color: f.get('color') || 'dark gray', step: Math.max(1, Number(f.get('step')) || 1), min: Math.max(0, Number(f.get('min')) || 0),
+      label, color: f.get('color') || 'dark gray', step: Math.max(1, Number(f.get('step')) || 1), stepDown: Math.max(1, Number(f.get('stepDown')) || 1), min: Math.max(0, Number(f.get('min')) || 0),
       minDays: f.get('minDays'), every: Number(f.get('every')) || 0, kind: f.get('kind'), unit: f.get('unit'), group: f.get('group'),
       resetTo: Number(f.get('resetTo')) || 0, ...flags,
     };
@@ -713,6 +717,12 @@ export function mountCounter(root) {
         break;
       }
       case 'add-past': openAddPast(form.dataset.id); break;
+      case 'toggle-adv': {
+        const adv = form.querySelector('.ct-adv');
+        adv.hidden = !adv.hidden;
+        b.textContent = adv.hidden ? 'SHOW ADVANCED SETTINGS' : 'HIDE ADVANCED SETTINGS';
+        break;
+      }
       case 'connect': {
         try {
           setLedgerFromCode(sheet.querySelector('.ct-code').value);
