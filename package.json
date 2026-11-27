@@ -1,0 +1,19 @@
+{
+  "name": "counter",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 43124 --strictPort",
+    "build": "npm run gas && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 43124 --strictPort",
+    "gas": "node scripts/build-gas.mjs",
+    "test": "npm run gas && node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource/roboto": "^5.2.8"
+  },
+  "devDependencies": {
+    "vite": "^7.2.4"
+  }
+}

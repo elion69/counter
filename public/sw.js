@@ -1,0 +1,40 @@
+// Offline cache for Counter. Lives at /counter/ so it never controls the Interval Timer, and vice versa.
+// The event database (IndexedDB) is separate from this cache and is never touched by updates.
+const CACHE = 'counter-v1';
+const scope = new URL('./', self.location).href;
+const SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './icons/icon-192.png', './icons/icon-512.png'].map((p) => new URL(p, scope).href);
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('counter-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET' || !req.url.startsWith(scope)) return; // ledger POSTs and other sites pass straight through
+  if (req.mode === 'navigate') {
+    // Network first so updates show up; the cached page when offline.
+    event.respondWith(
+      fetch(req).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(new URL('./', scope).href, copy));
+        return res;
+      }).catch(() => caches.match(new URL('./', scope).href).then((r) => r || caches.match(new URL('./index.html', scope).href))),
+    );
+    return;
+  }
+  // Built files have hashed names: cache first, then keep them.
+  event.respondWith(
+    caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    })),
+  );
+});
