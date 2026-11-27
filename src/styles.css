@@ -88,7 +88,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ct-count { font-size: 34px; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .ct-count b { font-weight: 700; }
 .ct-min { font-size: 20px; font-weight: 400; opacity: .85; }
-.ct-quick { grid-column: 1 / -1; display: flex; justify-content: center; gap: 22px; margin-top: 6px; }
+.ct-quick { grid-column: 1 / -1; display: flex; justify-content: center; gap: 14px; margin-top: 6px; }
 .ct-quick button {
   min-width: 76px; height: 50px; border-radius: 16px;
   border: 3px solid rgba(255,255,255,.85); background: rgba(0,0,0,.14); color: #fff; font-size: 19px; font-weight: 700;
@@ -155,7 +155,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ct-big.is-locked { opacity: .75; }
 .ct-big-n { font-size: clamp(96px, 34vw, 190px); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .ct-big-min { font-size: 26px; opacity: .9; }
-.ct-big-quick { display: flex; gap: 26px; margin-top: 18px; }
+.ct-big-quick { display: flex; gap: 16px; margin-top: 18px; }
 .ct-big-quick span { display: grid; place-items: center; min-width: 96px; height: 64px; border-radius: 20px; border: 3px solid rgba(255,255,255,.9); font-size: 24px; font-weight: 700; background: rgba(0,0,0,.14); }
 .ct-focus-foot { display: flex; justify-content: space-between; color: var(--muted); font-size: 16px; padding: 2px 6px 4px; font-variant-numeric: tabular-nums; }
 

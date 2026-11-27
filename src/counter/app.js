@@ -161,7 +161,7 @@ export function mountCounter(root) {
           <span class="ct-count"><b>${value}</b>${minText}</span>
         </button>
         <button class="ct-circle" data-act="plus" aria-label="Plus ${c.step} ${esc(c.label)}">${I.plus}</button>
-        ${c.quick ? `<div class="ct-quick"><button data-act="q5">+5</button><button data-act="q10">+10</button></div>` : ''}
+        ${c.quick ? `<div class="ct-quick"><button data-act="q5">+5</button><button data-act="q10">+10</button><button data-act="qtype" aria-label="Type an amount for ${esc(c.label)}">+ #</button></div>` : ''}
         ${p.min ? `<i class="ct-fill" style="width:${Math.round(p.pct * 100)}%"></i>` : ''}
       </div>`;
   }
@@ -267,6 +267,7 @@ export function mountCounter(root) {
     else if (act === 'minus') count(c.id, -c.step, 'minus', 'm');
     else if (act === 'q5') count(c.id, 5, 'quick', 'q5');
     else if (act === 'q10') count(c.id, 10, 'quick', 'q10');
+    else if (act === 'qtype') openAmount(c.id);
     else if (act === 'open') openFocus(c.id);
   });
 
@@ -325,6 +326,7 @@ export function mountCounter(root) {
         <button class="ct-icon" data-act="fmenu" aria-label="More">${I.more}</button>
       </header>
       <div class="ct-fmenu" hidden>
+        <button data-act="ftype">Type an amount</button>
         <button data-act="fedit">Edit</button>
         <button data-act="fstats">Statistics and history</button>
         <button data-act="flock">${tapsLocked ? 'Unlock taps' : 'Lock taps'}</button>
@@ -333,7 +335,7 @@ export function mountCounter(root) {
         <span class="ct-big-n">${value}</span>
         ${p.min ? `<span class="ct-big-min">of ${p.min}${p.met ? ` ${I.check}` : ''}</span>` : ''}
         ${tapsLocked ? '<span class="ct-big-min">Taps locked · long-press to unlock</span>' : ''}
-        ${c.quick ? `<span class="ct-big-quick"><span role="button" data-act="fq5">+5</span><span role="button" data-act="fq10">+10</span></span>` : ''}
+        ${c.quick ? `<span class="ct-big-quick"><span role="button" data-act="fq5">+5</span><span role="button" data-act="fq10">+10</span><span role="button" data-act="ftype">+ #</span></span>` : ''}
       </button>
       <footer class="ct-focus-foot">
         <span>${r ? stamp(r) : 'Never reset'}</span>
@@ -359,6 +361,7 @@ export function mountCounter(root) {
     if (act === 'fplus') { if (!tapsLocked) count(c.id, c.step, 'tap', 'p'); }
     else if (act === 'fq5') { if (!tapsLocked) count(c.id, 5, 'quick', 'q5'); }
     else if (act === 'fq10') { if (!tapsLocked) count(c.id, 10, 'quick', 'q10'); }
+    else if (act === 'ftype') openAmount(c.id);
     else if (act === 'fminus') count(c.id, -c.step, 'minus', 'm');
     else if (act === 'freset') confirmReset(c.id);
     else if (act === 'fmenu') fm.hidden = !fm.hidden;
@@ -485,6 +488,19 @@ export function mountCounter(root) {
     [list[i], list[j]] = [list[j], list[i]];
     save();
     renderList();
+  }
+
+  /** Type an amount (run minutes, a messy set): one event, one Undo takes it back. */
+  function openAmount(id) {
+    const c = counterById(state, id);
+    openSheet(`
+      <h2>Add to ${esc(c.label)}</h2>
+      <form class="ct-form ct-amount" data-id="${esc(id)}">
+        <label>How many ${esc(c.unit)}<input name="n" type="number" inputmode="numeric" required autofocus placeholder="e.g. 23"></label>
+        <p class="ct-note">Use a minus number to take some off. For an earlier day, use Edit > Add to a past day.</p>
+        <div class="ct-row2"><button type="button" class="ct-btn" data-act="close">Cancel</button><button type="submit" class="ct-btn ct-primary">Add</button></div>
+      </form>`);
+    setTimeout(() => sheet.querySelector('input[name=n]')?.focus(), 250);
   }
 
   function openAddPast(id) {
@@ -746,6 +762,13 @@ export function mountCounter(root) {
   root.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const form = ev.target;
+    if (form.classList.contains('ct-amount')) {
+      const n = Math.round(Number(new FormData(form).get('n')));
+      const id = form.dataset.id;
+      closeSheet();
+      if (n) count(id, n, 'typed', `typed${Date.now()}`);
+      return;
+    }
     if (form.classList.contains('ct-past')) {
       const f = new FormData(form);
       const r = setCount(state, form.dataset.id, Number(f.get('n')), { now: Date.now(), day: String(f.get('day')) });
