@@ -77,6 +77,7 @@ export const DEFAULT_SETTINGS = {
   buzzTarget: true, greenFlip: true, defaultEvery: 10,
   resetHour: 0,
   theme: 'dark', // dark | light | system
+  tray: true, // "Counter open" in the Android notification bar while it's in the background
 };
 
 export function defaultState() {

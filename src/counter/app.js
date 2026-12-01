@@ -7,6 +7,7 @@ import {
 import { acceptTap, shiftDay, encodeSetup } from '../activity/activity-core.js';
 import { createOutbox, idbStore, startFlushing, getLedger, setLedgerFromCode, clearLedger, syncStatus } from '../activity/outbox.js';
 import { createFeedback } from './feedback.js';
+import { createTray } from '../tray.js';
 
 const STATE_KEY = 'counter.state.v1';
 const UNSAVED_KEY = 'counter.unsaved.v1';
@@ -166,6 +167,32 @@ export function mountCounter(root) {
         ${p.min ? `<i class="ct-fill" style="width:${Math.round(p.pct * 100)}%"></i>` : ''}
       </div>`;
   }
+
+  // ---------- notification bar ----------
+  // While Counter sits open in the background, one quiet line in the pull-down tray says so,
+  // with the counter you're on and today's count. Tap it to come back.
+  const tray = createTray({ tag: 'counter', icon: './icons/counter-icon-v2-192.png' });
+  function updateTray() {
+    if (!state.settings.tray || !tray.allowed()) { tray.clear(); return; }
+    if (document.visibilityState !== 'hidden') { tray.clear(); return; }
+    const c = focusId ? state.counters.find((x) => x.id === focusId) : null;
+    if (c) {
+      const day = today(state);
+      const p = progressOf(state, c, day);
+      tray.show('Counter · open', `${c.label}: ${valueOf(state, c, day)}${p.min ? ` of ${p.min}` : ''} today · tap to come back`);
+    } else {
+      tray.show('Counter', 'Open · tap to come back');
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') tray.reset();
+    updateTray();
+  });
+  window.addEventListener('pagehide', () => tray.clear());
+  // Ask once, on the first tap anywhere, so the tray line can show later.
+  root.addEventListener('pointerdown', () => {
+    if (state.settings.tray && tray.permission === 'default') tray.ask();
+  }, { once: true });
 
   function renderList() {
     const day = today(state);
@@ -582,6 +609,7 @@ export function mountCounter(root) {
       ${sw('speak', 'Speech output', 'On each click the value is spoken')}
       ${sw('speakName', 'Speak name', "Besides the value, the counter's name is spoken")}
       <h3>Display</h3>
+      ${sw('tray', 'Show in the notification bar', 'Pull down to see Counter is open, with the counter you are on. Tap it to come back')}
       ${sw('awake', 'Screen always on', 'Keeps the phone from going to sleep in the counter view')}
       <h3>Input</h3>
       ${sw('volumeKeys', 'Volume keys', 'Use the volume keys to count. Chrome usually keeps them for itself: if they do nothing, this needs the app version')}
@@ -716,6 +744,7 @@ export function mountCounter(root) {
       b.setAttribute('aria-checked', String(state.settings[k]));
       save();
       if (k === 'awake' && focusId) fb.setAwake(true);
+      if (k === 'tray') { if (state.settings.tray && tray.permission === 'default') tray.ask().then(updateTray); else updateTray(); }
       if (k === 'volumeKeys' && state.settings[k]) toast('Chrome usually keeps the volume keys. Try it in a counter; if nothing happens, it needs the app version.');
       renderList();
       return;

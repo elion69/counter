@@ -1,8 +1,8 @@
 // Offline cache for Counter. Lives at /counter/ so it never controls the Interval Timer, and vice versa.
 // The event database (IndexedDB) is separate from this cache and is never touched by updates.
-const CACHE = 'counter-v6';
+const CACHE = 'counter-v7';
 const scope = new URL('./', self.location).href;
-const SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './icons/counter-icon-v2-192.png', './icons/counter-icon-v2-512.png', './icons/counter-icon-v2-maskable-512.png'].map((p) => new URL(p, scope).href);
+const SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './icons/counter-icon-v2-192.png', './icons/counter-icon-v2-512.png', './icons/counter-icon-v2-maskable-512.png', './icons/badge-96.png'].map((p) => new URL(p, scope).href);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -37,4 +37,20 @@ self.addEventListener('fetch', (event) => {
       return res;
     })),
   );
+});
+
+// Tapping the tray notification brings the app back (or opens it if it was closed).
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || self.registration.scope;
+  event.waitUntil((async () => {
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of list) {
+      if (client.url.startsWith(self.registration.scope) && 'focus' in client) {
+        client.postMessage({ type: 'tray-tapped' });
+        return client.focus();
+      }
+    }
+    return self.clients.openWindow(url);
+  })());
 });
