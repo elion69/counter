@@ -280,6 +280,7 @@ export function rebuildFromEvents(state, events) {
     applyEvent(state, e);
   }
   state.voided = [];
+  applyOrder(state, all);
   return byId.size;
 }
 
@@ -352,12 +353,46 @@ export function metaEvent(state, c, now = Date.now()) {
   return build(state, {
     type: 'counter_meta', counter: c.id, label: c.label, source: 'edit',
     group: c.group, minimum: c.min, min_days: c.minDays, unit: c.unit, color: c.color, kind: c.kind,
-    calendar: c.calendar, archived: c.archived,
+    calendar: c.calendar, archived: c.archived, order: state.counters.indexOf(c),
   }, now);
 }
 
-export function metaSignature(c) {
-  return JSON.stringify([c.label, c.group, c.min, c.minDays, c.unit, c.color, c.kind, c.calendar, c.archived]);
+export function metaSignature(c, order) {
+  return JSON.stringify([c.label, c.group, c.min, c.minDays, c.unit, c.color, c.kind, c.calendar, c.archived, order]);
+}
+
+/**
+ * Move a counter to a new place in the list (drag to reorder, 12-3-26).
+ * `toIndex` counts active counters only, as the list shows them; archived ones keep their slots.
+ * Returns true when the order changed.
+ */
+export function moveCounter(state, id, toIndex) {
+  const active = state.counters.filter((c) => !c.archived);
+  const from = active.findIndex((c) => c.id === id);
+  if (from < 0) return false;
+  const to = Math.max(0, Math.min(active.length - 1, Math.round(Number(toIndex) || 0)));
+  if (to === from) return false;
+  const [moved] = active.splice(from, 1);
+  active.splice(to, 0, moved);
+  let k = 0;
+  state.counters = state.counters.map((c) => (c.archived ? c : active[k++]));
+  return true;
+}
+
+/** Put counters in the order their newest counter_meta events carry (Restore from ledger, other phones). */
+export function applyOrder(state, events) {
+  const latest = new Map();
+  for (const e of events) {
+    if (e.app !== 'counter' || e.type !== 'counter_meta' || !Number.isFinite(Number(e.order)) || e.order === '' || e.order == null) continue;
+    const prev = latest.get(e.counter);
+    if (!prev || e.ms >= prev.ms) latest.set(e.counter, e);
+  }
+  if (!latest.size) return false;
+  const pos = new Map(state.counters.map((c, i) => [c.id, i]));
+  const key = (c) => (latest.has(c.id) ? Number(latest.get(c.id).order) : pos.get(c.id));
+  const before = state.counters.map((c) => c.id).join('|');
+  state.counters = [...state.counters].sort((a, b) => key(a) - key(b) || pos.get(a.id) - pos.get(b.id));
+  return state.counters.map((c) => c.id).join('|') !== before;
 }
 
 /** CSV of every counter's daily totals. */

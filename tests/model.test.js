@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   defaultState, normalize, tap, undo, reset, setCount, valueOf, progressOf, minimumsToday, counterById,
-  counterStats, dayList, rebuildFromEvents, minFor, daysCsv, voidEvent,
+  counterStats, dayList, rebuildFromEvents, minFor, daysCsv, voidEvent, moveCounter, applyOrder, metaEvent, metaSignature,
 } from '../src/counter/model.js';
 
 const TZ = 'America/Chicago';
@@ -163,4 +163,41 @@ test('CSV export has a header and one row per day', () => {
   const lines = daysCsv(s).split('\n');
   assert.equal(lines.length, 2);
   assert.match(lines[0], /^day,DP Breathe,/);
+});
+
+test('drag to reorder: moveCounter moves among active counters, archived keep their slots', () => {
+  const s = defaultState();
+  const ids = s.counters.map((c) => c.id);
+  assert.equal(moveCounter(s, ids[0], 2), true);
+  assert.deepEqual(s.counters.slice(0, 3).map((c) => c.id), [ids[1], ids[2], ids[0]]);
+  assert.equal(moveCounter(s, ids[0], 2), false, 'same place: no change');
+  // archive the 2nd slot, then move the last active counter to the top
+  s.counters[1].archived = true;
+  const archivedId = s.counters[1].id;
+  const last = s.counters[s.counters.length - 1].id;
+  assert.equal(moveCounter(s, last, 0), true);
+  assert.equal(s.counters[0].id, last);
+  assert.equal(s.counters.filter((c) => c.archived).length, 1);
+  assert.equal(s.counters.length, 18);
+  assert.equal(s.counters.findIndex((c) => c.id === archivedId), 1, 'archived counter stays in its slot');
+  assert.equal(moveCounter(s, 'nope', 1), false);
+});
+
+test('order rides on counter_meta, changes the signature, and Restore puts it back', () => {
+  const s = defaultState();
+  const ids = s.counters.map((c) => c.id);
+  const sig0 = metaSignature(s.counters[0], 0);
+  moveCounter(s, ids[0], 3);
+  const c = counterById(s, ids[0]);
+  assert.notEqual(metaSignature(c, 3), sig0);
+  const ev = metaEvent(s, c, at('2026-12-03T06:00:00-06:00'));
+  assert.equal(ev.order, 3);
+  const events = s.counters.map((x, i) => ({ ...metaEvent(s, x, at('2026-12-03T06:00:00-06:00') + i), app: 'counter' }));
+  const fresh = defaultState();
+  rebuildFromEvents(fresh, events);
+  assert.deepEqual(fresh.counters.map((x) => x.id), s.counters.map((x) => x.id));
+  // older events without order leave the order alone
+  const plain = defaultState();
+  assert.equal(applyOrder(plain, [{ app: 'counter', type: 'counter_meta', counter: ids[0], ms: 1 }]), false);
+  assert.deepEqual(plain.counters.map((x) => x.id), ids);
 });

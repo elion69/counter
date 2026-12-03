@@ -1,7 +1,7 @@
 // app.js — the Counter screens: list, focus view, edit sheet, history, settings.
 import {
   defaultState, normalize, makeCounter, uniqueId, today, valueOf, minFor, progressOf, tap, undo, voidEvent,
-  reset, setCount, minimumsToday, dayList, counterStats, metaEvent, metaSignature, counterById, daysCsv, eventsCsv,
+  reset, setCount, minimumsToday, dayList, counterStats, metaEvent, metaSignature, moveCounter as moveCounterTo, counterById, daysCsv, eventsCsv,
   rebuildFromEvents, COLORS, MET_GREEN,
 } from './model.js';
 import { acceptTap, shiftDay, encodeSetup } from '../activity/activity-core.js';
@@ -83,8 +83,8 @@ export function mountCounter(root) {
   /** Tell the ledger about counter settings that changed (Config tab). */
   function syncMeta() {
     let changed = false;
-    for (const c of state.counters) {
-      const sig = metaSignature(c);
+    for (const [i, c] of state.counters.entries()) {
+      const sig = metaSignature(c, i);
       if (state.meta[c.id] === sig) continue;
       state.meta[c.id] = sig;
       record(metaEvent(state, c));
@@ -283,19 +283,125 @@ export function mountCounter(root) {
     if (focusId) renderFocus();
   }
 
-  // Long-press on a pill opens edit.
+  // Press and hold a card (its middle, not the − / + circles or the quick row):
+  //  - after a short hold the card lifts and buzzes once;
+  //  - drag it up or down to reorder (12-3-26), let go to drop: the order saves and syncs;
+  //  - let go without moving and it opens edit, as before.
+  // Moving the finger before the hold finishes is a scroll, so the hold is cancelled.
+  const HOLD_MS = 450;
+  const SLOP = 10;            // px of finger travel that counts as a scroll before the hold
   let pressTimer = null;
-  let pressed = false;
+  let pressed = false;        // swallow the click that follows a hold
+  let hold = null;            // { pill, id, x0, y0, pointerId, armed, dragging, ... }
+
+  function endHold() {
+    clearTimeout(pressTimer);
+    pressTimer = null;
+    if (hold && hold.raf) cancelAnimationFrame(hold.raf);
+    hold = null;
+  }
+
   listEl.addEventListener('pointerdown', (ev) => {
     pressed = false;
+    if (ev.button > 0) return;
     const pill = ev.target.closest('.ct-pill');
     if (!pill || ev.target.closest('.ct-circle, .ct-quick')) return;
-    pressTimer = setTimeout(() => { pressed = true; fb.tap('plus', '', null, []); openEdit(pill.dataset.id); }, 550);
+    endHold();
+    hold = { pill, id: pill.dataset.id, x0: ev.clientX, y0: ev.clientY, y: ev.clientY, pointerId: ev.pointerId, armed: false, dragging: false };
+    pressTimer = setTimeout(() => {
+      if (!hold) return;
+      hold.armed = true;
+      pressed = true;
+      try { pill.setPointerCapture(hold.pointerId); } catch (e) { /* finger already up */ }
+      pill.classList.add('is-lifted');
+      fb.tap('plus', '', null, []);
+    }, HOLD_MS);
   });
-  ['pointerup', 'pointercancel', 'pointerleave', 'pointermove'].forEach((t) => listEl.addEventListener(t, (ev) => {
-    if (t === 'pointermove' && Math.abs(ev.movementY) < 4) return;
-    clearTimeout(pressTimer);
-  }));
+
+  function startDrag() {
+    const pills = [...listEl.querySelectorAll('.ct-pill')];
+    const from = pills.indexOf(hold.pill);
+    hold.dragging = true;
+    hold.pills = pills;
+    hold.from = from;
+    hold.to = from;
+    hold.scroll0 = window.scrollY;
+    hold.rects = pills.map((el) => { const r = el.getBoundingClientRect(); return { top: r.top + window.scrollY, h: r.height }; });
+    const gap = pills.length > 1 ? hold.rects[1].top - (hold.rects[0].top + hold.rects[0].h) : 12;
+    hold.step = hold.rects[from].h + gap;
+    listEl.classList.add('is-sorting');
+    hold.pill.classList.add('is-dragging');
+    const tick = () => {
+      if (!hold || !hold.dragging) return;
+      const edge = 80;
+      const vh = window.innerHeight;
+      let dy = 0;
+      if (hold.y < edge) dy = -Math.ceil((edge - hold.y) / 6);
+      else if (hold.y > vh - edge) dy = Math.ceil((hold.y - (vh - edge)) / 6);
+      if (dy) { window.scrollBy(0, dy); layoutDrag(); }
+      hold.raf = requestAnimationFrame(tick);
+    };
+    hold.raf = requestAnimationFrame(tick);
+  }
+
+  function layoutDrag() {
+    const { pills, rects, from } = hold;
+    const shift = hold.y - hold.y0 + (window.scrollY - hold.scroll0);
+    hold.pill.style.transform = `translateY(${shift}px)`;
+    const mid = rects[from].top + rects[from].h / 2 + shift;
+    let to = from;
+    for (let i = 0; i < rects.length; i++) {
+      const m = rects[i].top + rects[i].h / 2;
+      if (i < from && mid < m) { to = i; break; }
+      if (i > from && mid > m) to = i;
+    }
+    hold.to = to;
+    pills.forEach((el, i) => {
+      if (i === from) return;
+      let t = 0;
+      if (from < to && i > from && i <= to) t = -hold.step;
+      if (from > to && i >= to && i < from) t = hold.step;
+      el.style.transform = t ? `translateY(${t}px)` : '';
+    });
+  }
+
+  listEl.addEventListener('pointermove', (ev) => {
+    if (!hold || ev.pointerId !== hold.pointerId) return;
+    hold.y = ev.clientY;
+    if (!hold.armed) {
+      if (Math.abs(ev.clientY - hold.y0) > SLOP || Math.abs(ev.clientX - hold.x0) > SLOP) endHold(); // a scroll
+      return;
+    }
+    if (!hold.dragging && Math.abs(ev.clientY - hold.y0) > 6) startDrag();
+    if (hold.dragging) layoutDrag();
+  });
+
+  // Once a card is lifted, the finger moves the card, not the page.
+  document.addEventListener('touchmove', (ev) => { if (hold && hold.armed && ev.cancelable) ev.preventDefault(); }, { passive: false });
+
+  function finishHold(cancelled) {
+    if (!hold) return;
+    const h = hold;
+    if (h.dragging) {
+      listEl.classList.remove('is-sorting');
+      h.pills.forEach((el) => { el.style.transform = ''; });
+      h.pill.classList.remove('is-dragging', 'is-lifted');
+      endHold();
+      if (!cancelled && h.to !== h.from && moveCounterTo(state, h.id, h.to)) {
+        save();
+        syncMeta();
+        fb.tap('plus', '', null, []);
+      }
+      renderList();
+      return;
+    }
+    h.pill.classList.remove('is-lifted');
+    const open = h.armed && !cancelled;
+    endHold();
+    if (open) openEdit(h.id);
+  }
+  listEl.addEventListener('pointerup', (ev) => { if (hold && ev.pointerId === hold.pointerId) finishHold(false); });
+  listEl.addEventListener('pointercancel', (ev) => { if (hold && ev.pointerId === hold.pointerId) finishHold(true); });
   listEl.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
   listEl.addEventListener('click', (ev) => {
@@ -567,6 +673,7 @@ export function mountCounter(root) {
     if (i < 0 || j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
     save();
+    syncMeta();
     renderList();
   }
 

@@ -76,6 +76,10 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   transition: background-color 220ms linear;
 }
 .ct-pill.is-met-green { box-shadow: inset 0 0 0 3px #fff; }
+/* press-and-hold to reorder */
+.ct-pill.is-lifted { transform: scale(1.02); box-shadow: 0 10px 28px rgba(0,0,0,.55); z-index: 5; }
+.ct-list.is-sorting .ct-pill { transition: transform 160ms ease, background-color 220ms linear; }
+.ct-list.is-sorting .ct-pill.is-dragging { transition: none; z-index: 6; box-shadow: 0 14px 34px rgba(0,0,0,.6); }
 .ct-circle {
   width: 60px; height: 60px; border-radius: 50%;
   border: 3px solid rgba(255,255,255,.9); background: rgba(0,0,0,.12); color: #fff;
@@ -236,7 +240,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ct-about-line { margin-top: 18px; }
 
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--chip); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .ct-sheet, .ct-backdrop, .ct-switch i, .ct-toast, .ct-pill, .ct-big { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ct-sheet, .ct-backdrop, .ct-switch i, .ct-toast, .ct-pill, .ct-big, .ct-list.is-sorting .ct-pill { transition: none; } }
 
 .ct-advbtn { border: 0; background: transparent; color: var(--fg); font-size: 18px; font-weight: 700; letter-spacing: .02em; min-height: 56px; }
 .ct-adv { display: flex; flex-direction: column; gap: 12px; }
