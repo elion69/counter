@@ -242,10 +242,10 @@ export function mountCounter(root) {
     persistOnce();
     resetBatch = null;
     const r = tap(state, id, delta, { source, now });
-    if (!r) { fb.refuse(); toast('Already at 0'); return; }
+    if (!r) { fb.refuse(); return; } // no popup on taps; the refuse buzz says it
     record(r.event);
     fb.tap(delta < 0 ? 'minus' : 'plus', r.after, r.counter.label, r.buzz);
-    showUndo(`${delta > 0 ? '+' : ''}${delta} ${r.counter.label}`);
+    // No undo banner after a tap (Lorn, 12-3-26). Fix a wrong tap with − or History > Timeline > Void.
     updatePill(id);
     if (focusId === id) renderFocus();
   }
