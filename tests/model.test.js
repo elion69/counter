@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   defaultState, normalize, tap, undo, reset, setCount, valueOf, progressOf, minimumsToday, counterById,
-  counterStats, dayList, rebuildFromEvents, minFor, daysCsv, voidEvent, moveCounter, applyOrder, metaEvent, metaSignature,
+  counterStats, dayList, rebuildFromEvents, minFor, daysCsv, voidEvent, moveCounter, applyOrder, metaEvent, metaSignature, makeCounter,
 } from '../src/counter/model.js';
 
 const TZ = 'America/Chicago';
@@ -10,9 +10,10 @@ const at = (iso) => Date.parse(iso);
 const o = (iso, extra = {}) => ({ now: at(iso), tz: TZ, ...extra });
 const DAY = '2026-11-27';
 
-test('starts with Lorn\'s 16 counters in order plus run and sprints, his six switches as today', () => {
+test('starts with Lorn\'s 16 counters in order plus run, sprints and Paradox Breathing, his six switches as today', () => {
   const s = defaultState();
-  assert.equal(s.counters.length, 18);
+  assert.equal(s.counters.length, 19);
+  assert.equal(s.counters[18].label, 'Paradox Breathing');
   assert.equal(s.counters[0].label, 'DP Breathe');
   assert.equal(s.counters[15].label, 'jump squat');
   assert.deepEqual([s.counters[16].label, s.counters[16].unit, s.counters[17].label], ['run', 'minutes', 'sprints']);
@@ -20,8 +21,8 @@ test('starts with Lorn\'s 16 counters in order plus run and sprints, his six swi
     [s.settings.click, s.settings.vibrate, s.settings.speak, s.settings.speakName, s.settings.awake, s.settings.volumeKeys],
     [false, true, false, false, false, false],
   );
-  assert.equal(normalize(JSON.parse(JSON.stringify(s))).counters.length, 18);
-  assert.equal(normalize({ junk: 1 }).counters.length, 18);
+  assert.equal(normalize(JSON.parse(JSON.stringify(s))).counters.length, 19);
+  assert.equal(normalize({ junk: 1 }).counters.length, 19);
 });
 
 test('tap, +5 / +10, minus stops at zero', () => {
@@ -178,7 +179,7 @@ test('drag to reorder: moveCounter moves among active counters, archived keep th
   assert.equal(moveCounter(s, last, 0), true);
   assert.equal(s.counters[0].id, last);
   assert.equal(s.counters.filter((c) => c.archived).length, 1);
-  assert.equal(s.counters.length, 18);
+  assert.equal(s.counters.length, 19);
   assert.equal(s.counters.findIndex((c) => c.id === archivedId), 1, 'archived counter stays in its slot');
   assert.equal(moveCounter(s, 'nope', 1), false);
 });
@@ -200,4 +201,31 @@ test('order rides on counter_meta, changes the signature, and Restore puts it ba
   const plain = defaultState();
   assert.equal(applyOrder(plain, [{ app: 'counter', type: 'counter_meta', counter: ids[0], ms: 1 }]), false);
   assert.deepEqual(plain.counters.map((x) => x.id), ids);
+});
+
+test('Paradox Breathing reaches a phone that already has saved counters, once', () => {
+  const fresh = defaultState();
+  assert.ok(counterById(fresh, 'paradox-breathing'), 'new installs have it');
+  assert.equal(fresh.counters.length, 19);
+  const old = defaultState();
+  old.counters = old.counters.filter((c) => c.id !== 'paradox-breathing');
+  delete old.added;
+  const saved = JSON.parse(JSON.stringify(old));
+  const s1 = normalize(saved);
+  const pb = counterById(s1, 'paradox-breathing');
+  assert.ok(pb, 'added on load');
+  assert.equal(s1.counters[s1.counters.length - 1].id, 'paradox-breathing', 'at the end of the list');
+  assert.equal(pb.label, 'Paradox Breathing');
+  assert.equal(pb.quick, true, '+5 / +10 / +# row');
+  // deleted later: stays deleted
+  s1.counters = s1.counters.filter((c) => c.id !== 'paradox-breathing');
+  const s2 = normalize(JSON.parse(JSON.stringify(s1)));
+  assert.equal(counterById(s2, 'paradox-breathing'), null);
+  // a counter he already made with that name is not doubled
+  const mine = defaultState();
+  mine.counters = mine.counters.filter((c) => c.id !== 'paradox-breathing');
+  mine.counters.push(makeCounter({ id: 'c-123', label: 'paradox breathing' }));
+  delete mine.added;
+  const s3 = normalize(JSON.parse(JSON.stringify(mine)));
+  assert.equal(s3.counters.filter((c) => /paradox breathing/i.test(c.label)).length, 1);
 });

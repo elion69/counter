@@ -35,7 +35,13 @@ const START = [
   ['jump-squat', 'jump squat', 'red', 'Strength', 'reps', true],
   ['run', 'run', 'teal', 'Cardio', 'minutes', true],      // runtime: one tap = one minute
   ['sprints', 'sprints', 'purple', 'Cardio', 'reps', false],
+  ['paradox-breathing', 'Paradox Breathing', 'indigo', 'Breath', 'breaths', true], // 12-5-26
 ];
+
+// Counters added after the app was first installed. A phone that already has saved counters
+// gets each of these once, at the end of its list (drag to move it). Deleting one later sticks.
+const ADDED_LATER = ['paradox-breathing'];
+
 
 export function makeCounter(fields = {}) {
   return {
@@ -89,13 +95,29 @@ export function defaultState() {
     recent: [],    // this device's events from the last 15 minutes (for Undo)
     voided: [],    // ids undone, recent
     meta: {},      // counterId -> signature last sent to the ledger as counter_meta
+    added: [...ADDED_LATER], // later counters this phone has already been given
   };
+}
+
+function addLaterCounters(state) {
+  const have = new Set(state.added);
+  for (const id of ADDED_LATER) {
+    if (have.has(id)) continue;
+    state.added.push(id);
+    const row = START.find((r) => r[0] === id);
+    const taken = state.counters.some((c) => c.id === id || c.label.trim().toLowerCase() === row[1].toLowerCase());
+    if (!taken) {
+      const [, label, color, group, unit, quick] = row;
+      state.counters.push(makeCounter({ id, label, color, group, unit, quick }));
+    }
+  }
+  return state;
 }
 
 export function normalize(raw) {
   const d = defaultState();
   if (!raw || raw.v !== STATE_VERSION || !Array.isArray(raw.counters)) return d;
-  return {
+  return addLaterCounters({
     v: STATE_VERSION,
     counters: raw.counters.map(makeCounter),
     settings: { ...DEFAULT_SETTINGS, ...(raw.settings || {}) },
@@ -103,7 +125,8 @@ export function normalize(raw) {
     recent: Array.isArray(raw.recent) ? raw.recent : [],
     voided: Array.isArray(raw.voided) ? raw.voided : [],
     meta: raw.meta && typeof raw.meta === 'object' ? raw.meta : {},
-  };
+    added: Array.isArray(raw.added) ? raw.added : [],
+  });
 }
 
 export function opts(state, extra = {}) {
