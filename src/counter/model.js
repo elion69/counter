@@ -20,7 +20,7 @@ const START = [
   ['dp-breathe', 'DP Breathe', 'orange', 'Breath', 'breaths', true],
   ['wh-rounds', 'WH ROUNDS', 'blue', 'Breath', 'rounds', false],
   ['fx', 'fx', 'dark gray', 'Other', 'reps', false],
-  ['paradx', 'paradx', 'dark gray', 'Other', 'reps', false],
+  ['paradx', 'paradx', 'dark gray', 'Other', 'reps', true], // +5 / +10 / +# (12-5-26)
   ['full-challice', 'full challice', 'olive', 'Breath', 'holds', false],
   ['empty-challice', 'empty challice', 'orange', 'Breath', 'holds', false],
   ['fi-fo', 'FI FO', 'olive', 'Breath', 'breaths', false],
@@ -35,12 +35,26 @@ const START = [
   ['jump-squat', 'jump squat', 'red', 'Strength', 'reps', true],
   ['run', 'run', 'teal', 'Cardio', 'minutes', true],      // runtime: one tap = one minute
   ['sprints', 'sprints', 'purple', 'Cardio', 'reps', false],
-  ['paradox-breathing', 'Paradox Breathing', 'indigo', 'Breath', 'breaths', true], // 12-5-26
 ];
 
 // Counters added after the app was first installed. A phone that already has saved counters
 // gets each of these once, at the end of its list (drag to move it). Deleting one later sticks.
-const ADDED_LATER = ['paradox-breathing'];
+// (Paradox Breathing was added here on 12-5-26 by mistake and taken back out; see FIXES.)
+const ADDED_LATER = [];
+
+// One-time fixes to a phone's saved counters, each run once. They change only what they name:
+// no counts, names, colours, groups or order are touched.
+const FIXES = [
+  // Lorn 12-5-26: his existing paradx gets the +5 / +10 / +# row.
+  ['paradx-quick', (state) => {
+    for (const c of state.counters) if (c.id === 'paradx' || c.label.trim().toLowerCase() === 'paradx') c.quick = true;
+  }],
+  // Lorn 12-5-26: remove the separate Paradox Breathing counter added by mistake that morning.
+  ['drop-paradox-breathing', (state) => {
+    state.counters = state.counters.filter((c) => c.id !== 'paradox-breathing');
+    delete state.meta['paradox-breathing'];
+  }],
+];
 
 
 export function makeCounter(fields = {}) {
@@ -96,7 +110,18 @@ export function defaultState() {
     voided: [],    // ids undone, recent
     meta: {},      // counterId -> signature last sent to the ledger as counter_meta
     added: [...ADDED_LATER], // later counters this phone has already been given
+    fixes: FIXES.map(([id]) => id), // one-time fixes already applied (a new install starts fixed)
   };
+}
+
+function applyFixes(state) {
+  const done = new Set(state.fixes);
+  for (const [id, fix] of FIXES) {
+    if (done.has(id)) continue;
+    fix(state);
+    state.fixes.push(id);
+  }
+  return state;
 }
 
 function addLaterCounters(state) {
@@ -117,7 +142,7 @@ function addLaterCounters(state) {
 export function normalize(raw) {
   const d = defaultState();
   if (!raw || raw.v !== STATE_VERSION || !Array.isArray(raw.counters)) return d;
-  return addLaterCounters({
+  return applyFixes(addLaterCounters({
     v: STATE_VERSION,
     counters: raw.counters.map(makeCounter),
     settings: { ...DEFAULT_SETTINGS, ...(raw.settings || {}) },
@@ -126,7 +151,8 @@ export function normalize(raw) {
     voided: Array.isArray(raw.voided) ? raw.voided : [],
     meta: raw.meta && typeof raw.meta === 'object' ? raw.meta : {},
     added: Array.isArray(raw.added) ? raw.added : [],
-  });
+    fixes: Array.isArray(raw.fixes) ? raw.fixes : [],
+  }));
 }
 
 export function opts(state, extra = {}) {

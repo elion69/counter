@@ -10,10 +10,10 @@ const at = (iso) => Date.parse(iso);
 const o = (iso, extra = {}) => ({ now: at(iso), tz: TZ, ...extra });
 const DAY = '2026-11-27';
 
-test('starts with Lorn\'s 16 counters in order plus run, sprints and Paradox Breathing, his six switches as today', () => {
+test('starts with Lorn\'s 16 counters in order plus run and sprints, his six switches as today', () => {
   const s = defaultState();
-  assert.equal(s.counters.length, 19);
-  assert.equal(s.counters[18].label, 'Paradox Breathing');
+  assert.equal(s.counters.length, 18);
+  assert.equal(counterById(s, 'paradx').quick, true);
   assert.equal(s.counters[0].label, 'DP Breathe');
   assert.equal(s.counters[15].label, 'jump squat');
   assert.deepEqual([s.counters[16].label, s.counters[16].unit, s.counters[17].label], ['run', 'minutes', 'sprints']);
@@ -21,8 +21,8 @@ test('starts with Lorn\'s 16 counters in order plus run, sprints and Paradox Bre
     [s.settings.click, s.settings.vibrate, s.settings.speak, s.settings.speakName, s.settings.awake, s.settings.volumeKeys],
     [false, true, false, false, false, false],
   );
-  assert.equal(normalize(JSON.parse(JSON.stringify(s))).counters.length, 19);
-  assert.equal(normalize({ junk: 1 }).counters.length, 19);
+  assert.equal(normalize(JSON.parse(JSON.stringify(s))).counters.length, 18);
+  assert.equal(normalize({ junk: 1 }).counters.length, 18);
 });
 
 test('tap, +5 / +10, minus stops at zero', () => {
@@ -179,7 +179,7 @@ test('drag to reorder: moveCounter moves among active counters, archived keep th
   assert.equal(moveCounter(s, last, 0), true);
   assert.equal(s.counters[0].id, last);
   assert.equal(s.counters.filter((c) => c.archived).length, 1);
-  assert.equal(s.counters.length, 19);
+  assert.equal(s.counters.length, 18);
   assert.equal(s.counters.findIndex((c) => c.id === archivedId), 1, 'archived counter stays in its slot');
   assert.equal(moveCounter(s, 'nope', 1), false);
 });
@@ -203,29 +203,35 @@ test('order rides on counter_meta, changes the signature, and Restore puts it ba
   assert.deepEqual(plain.counters.map((x) => x.id), ids);
 });
 
-test('Paradox Breathing reaches a phone that already has saved counters, once', () => {
-  const fresh = defaultState();
-  assert.ok(counterById(fresh, 'paradox-breathing'), 'new installs have it');
-  assert.equal(fresh.counters.length, 19);
+test('12-5-26 fix: paradx gets +5/+10/+#, Paradox Breathing removed, nothing else changes', () => {
+  // Lorn's phone as it was: paradx teal at 9, no quick row; Paradox Breathing added this morning with a count.
   const old = defaultState();
-  old.counters = old.counters.filter((c) => c.id !== 'paradox-breathing');
-  delete old.added;
-  const saved = JSON.parse(JSON.stringify(old));
-  const s1 = normalize(saved);
-  const pb = counterById(s1, 'paradox-breathing');
-  assert.ok(pb, 'added on load');
-  assert.equal(s1.counters[s1.counters.length - 1].id, 'paradox-breathing', 'at the end of the list');
-  assert.equal(pb.label, 'Paradox Breathing');
-  assert.equal(pb.quick, true, '+5 / +10 / +# row');
-  // deleted later: stays deleted
-  s1.counters = s1.counters.filter((c) => c.id !== 'paradox-breathing');
+  delete old.fixes;
+  const px = counterById(old, 'paradx');
+  px.quick = false; px.color = 'teal';
+  old.counters.push(makeCounter({ id: 'paradox-breathing', label: 'Paradox Breathing', color: 'indigo', group: 'Breath', unit: 'breaths', quick: true }));
+  old.added = ['paradox-breathing'];
+  old.meta['paradox-breathing'] = 'x';
+  old.days['2026-12-05'] = { paradx: 9, pushup: 40, 'paradox-breathing': 6 };
+  old.days['2026-12-04'] = { paradx: 12, squat: 30 };
+  const before = JSON.parse(JSON.stringify(old));
+  const s1 = normalize(JSON.parse(JSON.stringify(old)));
+  assert.equal(counterById(s1, 'paradox-breathing'), null, 'duplicate gone');
+  const p1 = counterById(s1, 'paradx');
+  assert.equal(p1.quick, true, '+5 / +10 / +# row');
+  assert.deepEqual({ ...p1, quick: false }, before.counters.find((c) => c.id === 'paradx'), 'name, colour, group, everything else unchanged');
+  assert.deepEqual(s1.counters.map((c) => c.id), before.counters.filter((c) => c.id !== 'paradox-breathing').map((c) => c.id), 'order unchanged');
+  assert.equal(s1.days['2026-12-05'].paradx, 9, 'paradx still at 9');
+  assert.equal(s1.days['2026-12-05'].pushup, 40);
+  assert.deepEqual(s1.days['2026-12-04'], before.days['2026-12-04']);
+  assert.equal(valueOf(s1, p1, '2026-12-05'), 9);
+  // runs once: if he later turns the quick row off, it stays off
+  p1.quick = false;
   const s2 = normalize(JSON.parse(JSON.stringify(s1)));
-  assert.equal(counterById(s2, 'paradox-breathing'), null);
-  // a counter he already made with that name is not doubled
-  const mine = defaultState();
-  mine.counters = mine.counters.filter((c) => c.id !== 'paradox-breathing');
-  mine.counters.push(makeCounter({ id: 'c-123', label: 'paradox breathing' }));
-  delete mine.added;
-  const s3 = normalize(JSON.parse(JSON.stringify(mine)));
-  assert.equal(s3.counters.filter((c) => /paradox breathing/i.test(c.label)).length, 1);
+  assert.equal(counterById(s2, 'paradx').quick, false);
+  // a phone that never got Paradox Breathing (still on v9 data) just gets the paradx fix
+  const v9 = defaultState(); delete v9.fixes; delete v9.added; counterById(v9, 'paradx').quick = false;
+  const s3 = normalize(JSON.parse(JSON.stringify(v9)));
+  assert.equal(s3.counters.length, 18);
+  assert.equal(counterById(s3, 'paradx').quick, true);
 });
