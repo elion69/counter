@@ -1,5 +1,5 @@
 {
-  "id": "./",
+  "id": "/counter/",
   "name": "Counter",
   "short_name": "Counter",
   "description": "Tap counters with daily minimums. Every tap logged with its exact time. Offline.",
