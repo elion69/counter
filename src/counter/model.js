@@ -111,6 +111,9 @@ export function defaultState() {
     meta: {},      // counterId -> signature last sent to the ledger as counter_meta
     added: [...ADDED_LATER], // later counters this phone has already been given
     fixes: FIXES.map(([id]) => id), // one-time fixes already applied (a new install starts fixed)
+    pulledMs: 0,     // last time taps from other devices were fetched from the ledger
+    pulledFullMs: 0, // last time the whole ledger was fetched (once a day, for late arrivals)
+    merged: [],      // ids already counted here but not yet confirmed in this device's history
   };
 }
 
@@ -152,6 +155,9 @@ export function normalize(raw) {
     meta: raw.meta && typeof raw.meta === 'object' ? raw.meta : {},
     added: Array.isArray(raw.added) ? raw.added : [],
     fixes: Array.isArray(raw.fixes) ? raw.fixes : [],
+    pulledMs: Number(raw.pulledMs) || 0,
+    pulledFullMs: Number(raw.pulledFullMs) || 0,
+    merged: Array.isArray(raw.merged) ? raw.merged : [],
   }));
 }
 
@@ -333,6 +339,77 @@ export function rebuildFromEvents(state, events) {
   return byId.size;
 }
 
+// counter_meta field -> counter field, for settings that arrive from another device.
+const META_FIELDS = {
+  label: 'label', group: 'group', minimum: 'min', min_days: 'minDays', unit: 'unit', color: 'color', kind: 'kind',
+  calendar: 'calendar', archived: 'archived',
+  step: 'step', step_down: 'stepDown', quick: 'quick', every: 'every', reset_to: 'resetTo', allow_negative: 'allowNegative',
+};
+
+// Counters Lorn removed that the ledger still remembers (see FIXES): never bring them back.
+const REMOVED = new Set(['paradox-breathing']);
+
+function newestMeta(events) {
+  const out = new Map();
+  for (const e of events) {
+    if (e.app !== 'counter' || e.type !== 'counter_meta' || !e.counter || REMOVED.has(e.counter)) continue;
+    const prev = out.get(e.counter);
+    if (!prev || e.ms >= prev.ms) out.set(e.counter, e);
+  }
+  return out;
+}
+
+/**
+ * Add what other devices logged. `incoming` comes from the ledger, `known` is every event already in this
+ * device's history. Only unseen events are applied, each exactly once, so nothing here is recounted or lost.
+ * Settings: the newest edit of a counter wins. Returns { fresh, changed }: save `fresh` to the history after.
+ */
+export function mergeEvents(state, incoming, known) {
+  const knownIds = new Set(known.map((e) => e.id));
+  const pending = state.merged.filter((id) => !knownIds.has(id));
+  const skip = new Set(pending);
+  const seen = new Set();
+  const unseen = incoming
+    .filter((e) => e && e.id && e.app === 'counter' && !knownIds.has(e.id) && !seen.has(e.id) && seen.add(e.id))
+    .sort((a, b) => a.ms - b.ms);
+  const fresh = unseen.filter((e) => !skip.has(e.id));
+
+  // Settings first, so running/daily is right before any count is applied.
+  const all = [...known, ...unseen];
+  const localMeta = newestMeta(known);
+  const adopted = [...newestMeta(fresh)].filter(([id, m]) => !localMeta.has(id) || m.ms > localMeta.get(id).ms);
+  if (adopted.length) {
+    const inStep = new Set(state.counters.filter((c, i) => state.meta[c.id] === metaSignature(c, i)).map((c) => c.id));
+    for (const [id, m] of adopted) {
+      let c = counterById(state, id);
+      if (!c) { c = makeCounter({ id, label: m.label }); state.counters.push(c); }
+      for (const [from, to] of Object.entries(META_FIELDS)) if (m[from] !== undefined) c[to] = m[from];
+      Object.assign(c, makeCounter(c));
+      inStep.add(id);
+    }
+    applyOrder(state, all);
+    // What just arrived is already in the ledger: don't send it back.
+    state.counters.forEach((c, i) => { if (inStep.has(c.id)) state.meta[c.id] = metaSignature(c, i); });
+  }
+
+  const byId = new Map(all.map((e) => [e.id, e]));
+  const undone = new Set(known.filter((e) => e.type === 'undo').map((e) => e.undoes));
+  for (const e of unseen) if (skip.has(e.id) && e.type === 'undo') undone.add(e.undoes);
+  for (const e of fresh) {
+    if (e.type === 'undo') {
+      if (!e.undoes || undone.has(e.undoes)) continue; // both devices undid the same tap: once is enough
+      undone.add(e.undoes);
+      const t = byId.get(e.undoes) || { type: 'count', counter: e.counter, day: e.day, delta: -(Number(e.delta) || 0) };
+      applyDelta(state, t, -(Number(t.delta) || 0));
+      if (state.recent.some((r) => r.id === e.undoes) && !state.voided.includes(e.undoes)) state.voided.push(e.undoes);
+    } else if (e.type === 'count' || e.type === 'set' || e.type === 'reset') {
+      applyDelta(state, e, Number(e.delta) || 0);
+    }
+  }
+  state.merged = [...pending, ...fresh.map((e) => e.id)];
+  return { fresh: unseen, changed: fresh.length > 0 };
+}
+
 /** The status line: "4 of 6 minimums". */
 export function minimumsToday(state, day) {
   let have = 0;
@@ -403,11 +480,13 @@ export function metaEvent(state, c, now = Date.now()) {
     type: 'counter_meta', counter: c.id, label: c.label, source: 'edit',
     group: c.group, minimum: c.min, min_days: c.minDays, unit: c.unit, color: c.color, kind: c.kind,
     calendar: c.calendar, archived: c.archived, order: state.counters.indexOf(c),
+    step: c.step, step_down: c.stepDown, quick: c.quick, every: c.every, reset_to: c.resetTo, allow_negative: c.allowNegative,
   }, now);
 }
 
 export function metaSignature(c, order) {
-  return JSON.stringify([c.label, c.group, c.min, c.minDays, c.unit, c.color, c.kind, c.calendar, c.archived, order]);
+  return JSON.stringify([c.label, c.group, c.min, c.minDays, c.unit, c.color, c.kind, c.calendar, c.archived, order,
+    c.step, c.stepDown, c.quick, c.every, c.resetTo, c.allowNegative]);
 }
 
 /**

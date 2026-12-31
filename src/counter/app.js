@@ -4,14 +4,15 @@ import {
   reset, setCount, minimumsToday, dayList, counterStats, metaEvent, metaSignature, moveCounter as moveCounterTo, counterById, daysCsv, eventsCsv,
   rebuildFromEvents, COLORS, MET_GREEN,
 } from './model.js';
-import { acceptTap, shiftDay, encodeSetup } from '../activity/activity-core.js';
+import { pullSince, staleSettings, takeIn, forget } from './sync.js';
+import { acceptTap, shiftDay, encodeSetup, decodeSetup } from '../activity/activity-core.js';
 import { createOutbox, idbStore, startFlushing, getLedger, setLedgerFromCode, clearLedger, syncStatus } from '../activity/outbox.js';
 import { createFeedback } from './feedback.js';
 import { createTray } from '../tray.js';
 
 const STATE_KEY = 'counter.state.v1';
 const UNSAVED_KEY = 'counter.unsaved.v1';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 const I = {
   history: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.41 1.41A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z"/></svg>',
@@ -48,9 +49,81 @@ export function mountCounter(root) {
   let askedPersist = false;
 
   // ---------- persistence ----------
+  let lastRaw = null;
   function save() {
-    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) { toast('Phone storage is full: taps may not be kept.'); }
+    try { lastRaw = JSON.stringify(state); localStorage.setItem(STATE_KEY, lastRaw); } catch (e) { toast('Phone storage is full: taps may not be kept.'); }
   }
+  /** Counter can be open twice on a computer (app window + browser tab): pick up what the other one saved. */
+  function refreshState() {
+    let raw = null;
+    try { raw = localStorage.getItem(STATE_KEY); } catch (e) { return false; }
+    if (!raw || raw === lastRaw) return false;
+    lastRaw = raw;
+    state = loadState();
+    return true;
+  }
+  function showAll() {
+    if (hold) return; // a card is being held or dragged; the next refresh shows it
+    renderList();
+    if (focusId) { if (counterById(state, focusId)) renderFocus(); else closeFocus(); }
+  }
+  addEventListener('storage', (ev) => { if (ev.key === STATE_KEY && refreshState()) showAll(); });
+
+  // ---------- other devices ----------
+  let pulling = null;
+  let pullTriedAt = 0;
+  /** Fetch taps other devices logged and add them here. Returns { ok, added, error? }. */
+  function pull({ force = false } = {}) {
+    if (!getLedger()) return Promise.resolve({ ok: false, error: 'not_connected' });
+    if (pulling) return pulling;
+    if (!force && Date.now() - pullTriedAt < 10000) return Promise.resolve({ ok: true, added: 0 });
+    pullTriedAt = Date.now();
+    const work = async () => {
+      refreshState();
+      const now = Date.now();
+      const since = pullSince(state, now);
+      const r = await outbox.since(since, 'counter');
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'no answer' };
+      const local = await store.everything();
+      refreshState();
+      const m = takeIn(state, r.events || [], [...local, ...unsaved()], { now, since });
+      save();
+      if (m.fresh.length) await store.putHistory(m.fresh);
+      if (m.changed) showAll(); else renderStatus();
+      return { ok: true, added: m.fresh.length };
+    };
+    pulling = (navigator.locks ? navigator.locks.request('counter-pull', work) : work())
+      .catch((e) => ({ ok: false, error: String(e) }))
+      .finally(() => { pulling = null; });
+    return pulling;
+  }
+  async function pullThenShareSettings(o) {
+    const r = await pull(o);
+    if (r.ok) syncMeta(); // only after hearing from the others, so an old copy never overwrites a newer edit
+    return r;
+  }
+
+  /** First connection: read the ledger with the pasted code, take its settings, then keep the code. */
+  async function connect(code) {
+    const candidate = decodeSetup(code);
+    const r = await createOutbox({ store, getLedger: () => candidate }).since(0, 'counter');
+    if (!r || !r.ok) throw new Error(`Not connected. The ledger said: ${(r && r.error) || 'no answer'}`);
+    const local = await store.everything();
+    const stale = new Set(staleSettings(r.events, local).map((e) => e.id));
+    await forget([...stale]);
+    refreshState();
+    setUnsaved(unsaved().filter((e) => !stale.has(e.id)));
+    state.meta = {};
+    const m = takeIn(state, r.events, [...local.filter((e) => !stale.has(e.id)), ...unsaved()], { now: Date.now() });
+    save();
+    await store.putHistory(m.fresh);
+    setLedgerFromCode(code);
+    syncMeta(); // sends only counters the ledger has never heard of
+    await outbox.flush({ force: true });
+    showAll();
+    return m.fresh.length;
+  }
+
   function unsaved() {
     try { return JSON.parse(localStorage.getItem(UNSAVED_KEY)) || []; } catch (e) { return []; }
   }
@@ -82,6 +155,7 @@ export function mountCounter(root) {
   }
   /** Tell the ledger about counter settings that changed (Config tab). */
   function syncMeta() {
+    if (!getLedger()) return; // on its own: nothing to tell, and nothing to overwrite later
     let changed = false;
     for (const [i, c] of state.counters.entries()) {
       const sig = metaSignature(c, i);
@@ -217,16 +291,17 @@ export function mountCounter(root) {
     const d = new Date();
     const date = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     const m = minimumsToday(state, day);
+    const syncedMs = Math.max(Number(syncStatus().lastOkMs) || 0, state.pulledMs || 0);
     const parts = [date];
     if (m.have) parts.push(`${m.met} of ${m.have} minimums`);
     const ledger = getLedger();
     const s = syncStatus();
     let sync;
     let tone = '';
-    if (!ledger) { sync = waiting ? `${waiting} saved on phone · ledger not connected` : 'Ledger not connected'; tone = 'muted'; }
+    if (!ledger) { sync = waiting ? `${waiting} saved on this device · ledger not connected` : 'Ledger not connected'; tone = 'muted'; }
     else if (s.lastError === 'bad_key') { sync = 'Ledger refused: check setup'; tone = 'bad'; }
     else if (waiting > 0) { sync = `${waiting} waiting to sync`; tone = 'warn'; }
-    else if (s.lastOkMs) sync = `✓ Synced ${new Date(s.lastOkMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+    else if (syncedMs) sync = `✓ Synced ${new Date(syncedMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
     else sync = 'Connected';
     parts.push(sync);
     statusEl.textContent = parts.join(' · ');
@@ -240,6 +315,7 @@ export function mountCounter(root) {
     if (!acceptTap(lastTap.get(k), now)) return;
     lastTap.set(k, now);
     persistOnce();
+    refreshState();
     resetBatch = null;
     const r = tap(state, id, delta, { source, now });
     if (!r) { fb.refuse(); return; } // no popup on taps; the refuse buzz says it
@@ -260,6 +336,7 @@ export function mountCounter(root) {
   let resetBatch = null; // { at, ids } — Undo right after "Reset all" puts every counter back at once
 
   function doUndo() {
+    refreshState();
     if (resetBatch && Date.now() - resetBatch.at < 10 * 60000) {
       const batch = resetBatch;
       resetBatch = null;
@@ -729,7 +806,7 @@ export function mountCounter(root) {
       <h3>Look</h3>
       <div class="ct-segment">${['dark', 'light', 'system'].map((t) => `<button data-theme-pick="${t}" aria-pressed="${s.theme === t}">${t === 'system' ? 'Follow phone' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
       <h3>Sync</h3>
-      <p class="ct-note">${ledger ? `Connected to the Activity Ledger. ${waiting} waiting. ${st.lastOkMs ? `Last sync ${new Date(st.lastOkMs).toLocaleString('en-US')}.` : ''}${st.lastError ? ` Last problem: ${esc(st.lastError)}.` : ''}` : 'Not connected yet. Every tap is kept on the phone and sent once you paste the setup code from the ledger (Activity Ledger sheet, Read me tab). Pasting it here also connects the Interval Timer.'}</p>
+      <p class="ct-note">${ledger ? `Connected to the Activity Ledger. Taps from your other devices show up here within about a minute. ${waiting} waiting. ${st.lastOkMs ? `Last sync ${new Date(st.lastOkMs).toLocaleString('en-US')}.` : ''}${st.lastError ? ` Last problem: ${esc(st.lastError)}.` : ''}` : 'Not connected yet. Every tap is kept on this device and sent once you paste the setup code from the ledger (Activity Ledger sheet, Read me tab). Pasting it here also connects the Interval Timer.'}</p>
       <textarea class="ct-code" rows="2" placeholder="Paste the ledger setup code" autocomplete="off" spellcheck="false"></textarea>
       <div class="ct-row2"><button class="ct-btn ct-primary" data-act="connect">${ledger ? 'Replace setup' : 'Connect ledger'}</button><button class="ct-btn" data-act="test">Test connection</button></div>
       <div class="ct-row2"><button class="ct-btn" data-act="sync-now">Sync now</button><button class="ct-btn" data-act="restore">Restore from ledger</button></div>
@@ -877,7 +954,8 @@ export function mountCounter(root) {
       case 'sync': {
         if (!getLedger()) { openSettings(); break; }
         const r = await outbox.flush({ force: true });
-        toast(r.error ? `Not sent yet: ${r.error}` : r.sent ? `Sent ${r.sent}` : 'Everything is synced');
+        const g = await pullThenShareSettings({ force: true });
+        toast(r.error ? `Not sent yet: ${r.error}` : !g.ok ? `Could not fetch: ${g.error}` : r.sent || g.added ? `Sent ${r.sent}, brought in ${g.added}` : 'Everything is synced');
         renderStatus();
         break;
       }
@@ -933,12 +1011,10 @@ export function mountCounter(root) {
       }
       case 'connect': {
         try {
-          setLedgerFromCode(sheet.querySelector('.ct-code').value);
-          state.meta = {}; save(); syncMeta();
-          const t = await outbox.test();
-          toast(t.ok ? 'Connected ✓' : `Saved, but the ledger said: ${t.error || 'no answer'}`);
-          await outbox.flush({ force: true });
+          toast('Connecting…');
+          const n = await connect(sheet.querySelector('.ct-code').value);
           openSettings(); renderStatus();
+          toast(`Connected ✓ ${n} entries brought in`);
         } catch (e) { toast(e.message); }
         break;
       }
@@ -949,7 +1025,8 @@ export function mountCounter(root) {
       }
       case 'sync-now': {
         const r = await outbox.flush({ force: true });
-        toast(r.error ? `Not sent yet: ${r.error}` : `Sent ${r.sent}. ${r.waiting} waiting.`);
+        const g = await pullThenShareSettings({ force: true });
+        toast(r.error ? `Not sent yet: ${r.error}` : !g.ok ? `Could not fetch: ${g.error}` : `Sent ${r.sent}, brought in ${g.added}.`);
         openSettings(); renderStatus();
         break;
       }
@@ -971,7 +1048,7 @@ export function mountCounter(root) {
       case 'export-days': download(`counter-daily-${today(state)}.csv`, daysCsv(state)); break;
       case 'export-events': exportEvents(); break;
       case 'about':
-        openSheet(`<h2>Counter ${VERSION}</h2><p class="ct-note">Every tap is saved on this phone first, with its exact time, then sent to your Activity Ledger sheet. Works offline. Long-press a counter to edit it; tap its name for the big counting view.</p><div class="ct-row2"><button class="ct-btn" data-act="close">Close</button></div>`);
+        openSheet(`<h2>Counter ${VERSION}</h2><p class="ct-note">Every tap is saved on this device first, with its exact time, then sent to your Activity Ledger sheet, and your other devices pick it up from there. Works offline. Long-press a counter to edit it; tap its name for the big counting view.</p><div class="ct-row2"><button class="ct-btn" data-act="close">Close</button></div>`);
         break;
       default: break;
     }
@@ -1018,12 +1095,14 @@ export function mountCounter(root) {
     const sinceEl = focusEl.querySelector('.ct-since');
     if (sinceEl && sinceEl.dataset.from) sinceEl.textContent = since(Number(sinceEl.dataset.from));
   }, 1000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderList(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; refreshState(); renderList(); pullThenShareSettings(); });
+  addEventListener('focus', () => pullThenShareSettings());
+  addEventListener('online', () => pullThenShareSettings({ force: true }));
+  setInterval(() => { if (document.visibilityState === 'visible') pullThenShareSettings(); }, 45000);
 
   applyTheme();
   renderList();
-  retryUnsaved();
-  syncMeta();
+  retryUnsaved().then(() => pullThenShareSettings({ force: true }));
   root.dataset.ready = '1';
   return { get state() { return state; } };
 }
